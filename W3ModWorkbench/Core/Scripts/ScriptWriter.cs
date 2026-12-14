@@ -332,7 +332,7 @@ public static class ScriptWriter
                 return FormatType(t[prefix.Length..]);
         return t switch
         {
-            "Int32" => "int",
+            "Int32" or "Int" => "int", // REDkit records some int locals as "Int"
             "Float" => "float",
             "Bool" => "bool",
             "String" => "string",
