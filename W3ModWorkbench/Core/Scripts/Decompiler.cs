@@ -328,6 +328,12 @@ public sealed class Decompiler(ScriptBlob blob, EnumResolver enums, GameDeclarat
                         lines.Add($"{pad}break;");
                     else if (ctx.Continue.Contains(st.Target))
                         lines.Add($"{pad}continue;");
+                    else if (IndexAt(st.Target) is int next && next > i && Next(i + 1, next) == next)
+                    {
+                        // a jump to the statement that follows anyway, such as the jump over an empty else
+                        i++;
+                        continue;
+                    }
                     else
                         lines.Add($"{pad}// (jump to offset {st.Target} could not be structured)"); // loc-ignore
                     count++;
