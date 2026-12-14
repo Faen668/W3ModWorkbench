@@ -38,6 +38,8 @@ public sealed class Assembler
         public int Flags;
         public string? ThisClass;
         public Wrap Wrap = Wrap.None;
+        /// <summary>The function a global @replaceMethod replaces.</summary>
+        public FunctionInfo? Replaces;
         public CompiledBody? Compiled;
     }
 
@@ -241,6 +243,16 @@ public sealed class Assembler
         return flags;
     }
 
+    /// <summary>What a wrapper or replacement takes from the function it stands in for, which its source does not repeat.</summary>
+    private static int InheritedFlags(FunctionSpecifiers s)
+    {
+        int flags = EventTimerEntryFlags(s);
+        if (s.IsLatent) flags |= 0x40;
+        if (s.IsQuest) flags |= 0x1000;
+        if (s.IsStoryScene) flags |= 0x800;
+        return flags;
+    }
+
     private static int KindFlags(FunctionSpecifiers s)
     {
         int flags = EventTimerEntryFlags(s);
@@ -296,22 +308,27 @@ public sealed class Assembler
             {
                 var target = _symbols.FindMethod(cls, decl.Name)
                     ?? throw new CompileException(L.T("Assembler.WrapMethodTargetNotFound", cls, decl.Name));
-                plans.Wrap.Add(Plan(0x100000 | 0x10000 | EventTimerEntryFlags(target.Specifiers), cls, new Wrap(WrapKind.Class, target)));
+                plans.Wrap.Add(Plan(0x100000 | 0x10000 | InheritedFlags(target.Specifiers), cls, new Wrap(WrapKind.Class, target)));
                 break;
             }
             case (AnnotationKind.WrapMethod, null):
             {
                 var target = _symbols.Functions.GetValueOrDefault(decl.Name)
                     ?? throw new CompileException(L.T("Assembler.WrapMethodTargetNotFound2", decl.Name));
-                plans.Wrap.Add(Plan(0x100000 | 0x2, null, new Wrap(WrapKind.Global, target)));
+                plans.Wrap.Add(Plan(0x100000 | 0x2 | InheritedFlags(target.Specifiers), null, new Wrap(WrapKind.Global, target)));
                 break;
             }
             case (AnnotationKind.ReplaceMethod, { } cls):
                 plans.ReplaceClass.Add(Plan(0x40000 | 0x10000, cls));
                 break;
             case (AnnotationKind.ReplaceMethod, null):
-                plans.ReplaceGlobal.Add(Plan(0x40000 | 0x2));
+            {
+                var replaced = _symbols.Functions.GetValueOrDefault(decl.Name);
+                var plan = Plan(0x40000 | 0x2 | (replaced is null ? 0 : InheritedFlags(replaced.Specifiers)));
+                plan.Replaces = replaced;
+                plans.ReplaceGlobal.Add(plan);
                 break;
+            }
             default:
                 throw new CompileException(L.T("Assembler.UnsupportedAnnotation", annotation.Kind));
         }
@@ -337,7 +354,7 @@ public sealed class Assembler
         try
         {
             plan.Compiled = FunctionCompiler.Compile(_symbols, _tables, plan.Decl, plan.ThisClass, plan.Wrap,
-                (line, text) => _warnings?.Add(new CompileProblem(plan.File, line, text)));
+                (line, text) => _warnings?.Add(new CompileProblem(plan.File, line, text)), plan.Replaces);
         }
         catch (CompileErrorsException ex)
         {

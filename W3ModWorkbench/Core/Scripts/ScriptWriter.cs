@@ -268,7 +268,8 @@ public static class ScriptWriter
         string note = unknown != 0 ? $"  // flags 0x{unknown:X}" : "";
         sb.Append($"{pad}{mods}{f.Name}({string.Join(", ", parameters)}){ret}{note}\n");
 
-        if (f.Code.Length == 0 || (f.Flags & FuncImport) != 0)
+        // no code is either no body (a declaration, flagged native) or an empty one, such as an override that does nothing
+        if ((f.Flags & FuncImport) != 0 || (f.Code.Length == 0 && (f.Flags & FuncNative) != 0))
         {
             sb.Length--;
             sb.Append(";\n\n");
@@ -331,7 +332,7 @@ public static class ScriptWriter
                 return FormatType(t[prefix.Length..]);
         return t switch
         {
-            "Int32" => "int",
+            "Int32" or "Int" => "int", // REDkit records some int locals as "Int"
             "Float" => "float",
             "Bool" => "bool",
             "String" => "string",

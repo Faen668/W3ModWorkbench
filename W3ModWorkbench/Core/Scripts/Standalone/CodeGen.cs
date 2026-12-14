@@ -72,10 +72,19 @@ public sealed partial class FunctionCompiler
     private readonly FunctionSpecifiers _specifiers;
 
     private FunctionCompiler(Symbols symbols, Tables tables, FunctionDecl decl, string? thisClass, Wrap wrap,
-        Dictionary<string, Ty> parms, Dictionary<string, Ty> locals, Ty returnType, Action<int, string>? warn)
+        Dictionary<string, Ty> parms, Dictionary<string, Ty> locals, Ty returnType, Action<int, string>? warn, FunctionInfo? replaces)
     {
         _warn = warn;
         _specifiers = decl.Specifiers;
+        // a wrapper or replacement runs as the function it stands in for, which its source can't repeat:
+        // it may sleep and call latent functions, or call entry functions, when that one may
+        if ((replaces ?? wrap.Target) is { } target)
+        {
+            _specifiers = decl.Specifiers.Copy();
+            _specifiers.IsLatent |= target.Specifiers.IsLatent;
+            _specifiers.IsEntry |= target.Specifiers.IsEntry;
+            _specifiers.IsEvent |= target.Specifiers.IsEvent;
+        }
         _symbols = symbols;
         _tables = tables;
         _thisClass = thisClass;
@@ -88,7 +97,9 @@ public sealed partial class FunctionCompiler
     }
 
     /// <param name="warn">Told each warning, with its line.</param>
-    public static CompiledBody Compile(Symbols symbols, Tables tables, FunctionDecl decl, string? thisClass, Wrap wrap, Action<int, string>? warn = null)
+    /// <param name="replaces">For a global @replaceMethod, the function it replaces.</param>
+    public static CompiledBody Compile(Symbols symbols, Tables tables, FunctionDecl decl, string? thisClass, Wrap wrap, Action<int, string>? warn = null,
+        FunctionInfo? replaces = null)
     {
         var raw = new List<(string, TypeRef)>();
         if (decl.Body is not null) CollectLocals(decl.Body, raw);
@@ -104,7 +115,7 @@ public sealed partial class FunctionCompiler
         var localMap = new Dictionary<string, Ty>();
         foreach (var (name, ty) in locals) localMap[name] = ty;
 
-        var compiler = new FunctionCompiler(symbols, tables, decl, thisClass, wrap, parms, localMap, ret, warn);
+        var compiler = new FunctionCompiler(symbols, tables, decl, thisClass, wrap, parms, localMap, ret, warn, replaces);
         var body = decl.Body ?? [];
         if (body.Count > 0)
         {
