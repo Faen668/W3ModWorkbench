@@ -117,13 +117,13 @@ public sealed class Decompiler(ScriptBlob blob, EnumResolver enums, GameDeclarat
                 case Op.JumpIfFalse:
                     _pos++;
                     st.Kind = Kind.If;
-                    st.Target = ins.JumpTarget;
+                    st.Target = InFunction(ins.JumpTarget);
                     st.E = ParseExpr();
                     break;
                 case Op.Jump:
                     _pos++;
                     st.Kind = Kind.Jump;
-                    st.Target = ins.JumpTarget;
+                    st.Target = InFunction(ins.JumpTarget);
                     break;
                 case Op.Return:
                     _pos++;
@@ -133,15 +133,15 @@ public sealed class Decompiler(ScriptBlob blob, EnumResolver enums, GameDeclarat
                 case Op.Switch:
                     _pos++;
                     st.Kind = Kind.Switch;
-                    st.Target = ins.RtEnd + ins.Arg(1);
+                    st.Target = InFunction(ins.RtEnd + ins.Arg(1));
                     st.E = ParseExpr();
                     st.SwitchType = st.E.Type ?? blob.Types.ElementAtOrDefault(ins.Arg(0)).Name;
                     break;
                 case Op.SwitchLabel:
                     _pos++;
                     st.Kind = Kind.Case;
-                    st.Target = ins.Rt + 3 + ins.Arg(0);
-                    st.Target2 = ins.RtEnd + ins.Arg(1);
+                    st.Target = InFunction(ins.Rt + 3 + ins.Arg(0));
+                    st.Target2 = InFunction(ins.RtEnd + ins.Arg(1));
                     st.E = ParseExpr();
                     break;
                 case Op.SwitchDefault:
@@ -197,6 +197,18 @@ public sealed class Decompiler(ScriptBlob blob, EnumResolver enums, GameDeclarat
     {
         while (i < upper && !Meaningful(i)) i++;
         return i;
+    }
+
+    /// <summary>
+    /// Jump offsets are stored in 16 bits, so in a function over 32 KB a long jump wraps around
+    /// (REDkit writes them that way). Below 64 KB exactly one of the target's 64 KB aliases lies inside the function.
+    /// </summary>
+    private int InFunction(int target)
+    {
+        if (target >= 0 && target <= _func.RuntimeSize)
+            return target;
+        int wrapped = ((target % 0x10000) + 0x10000) % 0x10000;
+        return wrapped <= _func.RuntimeSize ? wrapped : target;
     }
 
     private int IndexAt(int rt) => _index.TryGetValue(rt, out int i) ? i : -1;
